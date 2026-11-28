@@ -29,7 +29,7 @@ the annoying part with the old version was timing. branches and loads and stuff 
 
 ## how i did it
 
-pretty standard loop, just a lot of it:
+did all of this inside antigravity, ran the loop with my rex swarm skill managing the workers. pretty standard loop, just a lot of it:
 
 1. wrote the isa first in `spec/isa_v2.json`, generated the docs from it.
 2. wrote the assembler and a wire-accurate python sim. ran the progs in sim first to make sure the timing held up before touching rtl too hard.
@@ -38,7 +38,7 @@ pretty standard loop, just a lot of it:
 5. place + route on the 8x4 tile with the 3 macros fixed. closed timing at 60 mhz, rendered gds, ran drc/lvs.
 6. proved it 3 ways: sat equivalence synth vs routed, rtl vs routed, and gate sims on both netlists with the ihp functional models. if any of those failed i went back to 3.
 
-no magic, just sim -> rtl -> gates -> layout -> prove it, over and over till the logs went green.
+no magic, just sim -> rtl -> gates -> layout -> prove it, over and over till the logs went green. fastasic did the synth/pnr/sta heavy lifting so the whole thing went way faster.
 
 ## how it turned out
 
