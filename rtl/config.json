@@ -1,0 +1,158 @@
+{
+  "DESIGN_NAME": "tt_um_pe256",
+  "CLOCK_PORT": "clk",
+  "CLOCK_PERIOD": 16.6667,
+  "DIE_AREA": [
+    0,
+    0,
+    1724.16,
+    710.64
+  ],
+  "VERILOG_FILES": [
+    "dir::pe256_be_v2.v",
+    "dir::pe256_core_v2.v",
+    "dir::pe256_fetch_v2.v",
+    "dir::pe256_la_v2.v",
+    "dir::pe256_mailboxes_v2.v",
+    "dir::pe256_memport_v2.v",
+    "dir::pe256_monitor_v2.v",
+    "dir::pe256_qual_bound_v2.v",
+    "dir::pe256_sram_512x16.v",
+    "dir::pe256_sram_512x32.v",
+    "dir::pe256_stream_v2.v",
+    "dir::pe256_walker_v2.v",
+    "dir::tt_um_pe256_v2.v"
+  ],
+  "VERILOG_DEFINES": [
+    "USE_IHP_SRAM_MACRO"
+  ],
+  "VDD_PIN": "VPWR",
+  "GND_PIN": "VGND",
+  "RT_MAX_LAYER": "Metal4",
+  "TIMING_VIOLATION_CORNERS": [
+    "*slow*",
+    "*typ*",
+    "*fast*"
+  ],
+  "MACROS": {
+    "RM_IHPSG13_1P_512x32_c2_bm_bist": {
+      "gds": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x32_c2_bm_bist.gds"
+      ],
+      "lef": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_512x32_c2_bm_bist.lef"
+      ],
+      "lib": {
+        "*_slow_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_slow_1p08V_125C.lib"
+        ],
+        "*_typ_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_typ_1p20V_25C.lib"
+        ],
+        "*_fast_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x32_c2_bm_bist_fast_1p32V_m55C.lib"
+        ]
+      },
+      "instances": {
+        "cores[0].cpu.memory_port.ram.macro": {
+          "location": [
+            48,
+            446.04
+          ],
+          "orientation": "N"
+        },
+        "cores[1].cpu.memory_port.ram.macro": {
+          "location": [
+            1190.4,
+            446.04
+          ],
+          "orientation": "N"
+        }
+      },
+      "vh": [
+        "dir::RM_IHPSG13_1P_512x32_c2_bm_bist.vh"
+      ],
+      "spice": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_512x32_c2_bm_bist.cdl"
+      ]
+    },
+    "RM_IHPSG13_1P_512x16_c2_bm_bist": {
+      "gds": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_512x16_c2_bm_bist.gds"
+      ],
+      "lef": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_512x16_c2_bm_bist.lef"
+      ],
+      "lib": {
+        "*_slow_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x16_c2_bm_bist_slow_1p08V_125C.lib"
+        ],
+        "*_typ_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x16_c2_bm_bist_typ_1p20V_25C.lib"
+        ],
+        "*_fast_*": [
+          "pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_512x16_c2_bm_bist_fast_1p32V_m55C.lib"
+        ]
+      },
+      "instances": {
+        "la.ram.macro": {
+          "location": [
+            743.52,
+            446.04
+          ],
+          "orientation": "N"
+        }
+      },
+      "vh": [
+        "dir::RM_IHPSG13_1P_512x16_c2_bm_bist.vh"
+      ],
+      "spice": [
+        "pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_512x16_c2_bm_bist.cdl"
+      ]
+    }
+  },
+  "PDN_MACRO_CONNECTIONS": [
+    ".*ram.macro VPWR VGND VDD(ARRAY)?! VSS!"
+  ],
+  "FP_SIZING": "absolute",
+  "CORE_AREA": [
+    2.88,
+    3.78,
+    1721.28,
+    706.86
+  ],
+  "SYNTH_STRATEGY": "DELAY 2",
+  "SYNTH_DIRECT_WIRE_BUFFERING": false,
+  "PDN_CFG": "dir::pdn.tcl",
+  "LVS_INCLUDE_MARCO_NETLISTS": true,
+  "GRT_ADJUSTMENT": 0.15,
+  "RT_MIN_LAYER": "Metal1",
+  "DRT_SAVE_DRC_REPORT_ITERS": 1,
+  "DECAP_CELLS": [
+    "sg13cmos5l_decap_8",
+    "sg13cmos5l_decap_4"
+  ],
+  "FILL_CELLS": [
+    "sg13cmos5l_fill_*"
+  ],
+  "MAGIC_WRITE_LEF_PINONLY": true,
+  "RUN_POST_GRT_DESIGN_REPAIR": true,
+  "RUN_POST_GRT_RESIZER_TIMING": true,
+  "MAX_CAP_VIOLATION_CORNERS": [
+    "*slow*",
+    "*typ*",
+    "*fast*"
+  ],
+  "MAX_SLEW_VIOLATION_CORNERS": [
+    "*slow*",
+    "*typ*",
+    "*fast*"
+  ],
+  "MAX_FANOUT_CONSTRAINT": 16,
+  "CTS_SINK_CLUSTERING_SIZE": 8,
+  "FP_MACRO_HORIZONTAL_HALO": 10,
+  "FP_MACRO_VERTICAL_HALO": 10,
+  "GRT_MACRO_EXTENSION": 2,
+  "PNR_SDC_FILE": "dir::pe256.sdc",
+  "SIGNOFF_SDC_FILE": "dir::pe256.sdc"
+}

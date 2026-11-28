@@ -1,0 +1,26 @@
+
+=== Original AST Gate Forest ===
+Gates: 51694 (AND: 32206, OR: 13788, NOT: 3119, XOR: 2048, XNOR: 533)
+Registers: 3370 flip-flops (posedge clk; posedge clk, async active-low reset rst_n); each register's next state is a root named <reg>$next
+SRAM inference: memory 'la.fifo' (5 x 34) kept as flip-flops: no SRAM macro that fits is smaller than its 8328 um^2 of flip-flops
+
+=== Mapped Canonical NAND + Inverter Netlist ===
+Gates: 119752 (NOT: 63434, NAND: 56318)
+
+=== Optimized NAND + Inverter Netlist ===
+Gates: 63901 (NOT: 13554, NAND: 50347)
+
+=== Equivalence Checks ===
+  original vs mapped: SKIPPED (--equiv-method none)
+  original vs optimized: SKIPPED (--equiv-method none)
+
+=== Net Buffering, Rule Resizing & Hold Repair ===
+Clock tree buffers: 147, high-fanout nets buffered: 0 (+0 buffers), hold buffers: 334
+Rule resizer (175.6 ms): design_up 54, design_buf 3612, size_up 1430, pin_swap 18458, split_load 342, clone 166, weak_buf 0 (est crit 18451.6 -> 5339.7 ps)
+
+=== Technology Mapping (sg13cmos5l_stdcell_typ_1p20V_25C, delay) ===
+Cells: 41828 (RM_IHPSG13_1P_512x16_c2_bm_bist: 1, RM_IHPSG13_1P_512x32_c2_bm_bist: 2, a21oi_1: 4231, a21oi_2: 307, a221oi_1: 159, a22oi_1: 357, buf_2: 3894, buf_8: 225, dfrbp_1: 4, dfrbpq_1: 3138, dfrbpq_2: 228, dlygate4sd3_1: 334, inv_1: 3703, inv_2: 273, inv_4: 94, mux2_1: 699, mux2_2: 4, mux4_1: 22, nand2_1: 9416, nand2_2: 653, nand3_1: 2756, nand4_1: 858, nor2_1: 2693, nor2_2: 212, nor3_1: 964, nor3_2: 47, nor4_1: 287, nor4_2: 22, o21ai_1: 4814, xnor2_1: 1431)
+Area: 711341.49 um^2
+  original vs cells: SKIPPED (--equiv-method none)
+
+Wrote cell netlist to pe256/build/tt_um_pe256.cells.v
