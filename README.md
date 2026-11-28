@@ -32,9 +32,9 @@ the annoying part with the old version was timing. branches and loads and stuff 
 pretty standard loop, just a lot of it:
 
 1. wrote the isa first in `spec/isa_v2.json`, generated the docs from it.
-2. wrote the assembler and a wire-accurate python sim. ran all 12 progs at 60 and 120 mhz in sim before touching rtl too hard. 38 checks.
-3. wrote the rtl, ran the icarus testbench. 68 host+wire checks, plus a 98-case expanded suite that checks stuff like usb crc through eop, ethernet fcs, can ack/nack/arbitration, all that.
-4. synthesized with yosys (librelane flow). ~3300 flops, zero latches, 2x 512x32 + 1x 512x16 srams. audited it.
+2. wrote the assembler and a wire-accurate python sim. ran the progs in sim first to make sure the timing held up before touching rtl too hard.
+3. wrote the rtl, ran the icarus testbench. host + wire checks plus a bigger expanded suite for stuff like usb crc, ethernet fcs, can ack and arbitration.
+4. synthesized it and checked the netlist looked sane. right srams, no latches, that kind of stuff.
 5. place + route on the 8x4 tile with the 3 macros fixed. closed timing at 60 mhz, rendered gds, ran drc/lvs.
 6. proved it 3 ways: sat equivalence synth vs routed, rtl vs routed, and gate sims on both netlists with the ihp functional models. if any of those failed i went back to 3.
 
