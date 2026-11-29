@@ -5,12 +5,76 @@ set_global_connections
 set_voltage_domain -name CORE -power VPWR -ground VGND
 define_pdn_grid -name core -voltage_domains CORE -pins Metal4
 add_pdn_stripe -grid core -layer Metal1 -width 0.44 -followpins
-# Pitch 180 places M4 trunks near every SRAM (the 560 pitch left the LA
-# macro ~280 um from the nearest trunk = ~12 ohm of M3 resistance).
-add_pdn_stripe -grid core -layer Metal4 -width 2.4 -pitch 180 -spacing 8 -offset 18 -extend_to_boundary
+# Keep the 4 canonical 560-pitch TT trunks (zero overlap with the 3 SRAMs),
+# plus 3 full-height corridor trunk pairs flanking core0 and la (at x~495/505,
+# 705/715, 1005/1015) so every SRAM sits <=40 um from a full-height M4 trunk
+# with zero M4 trunks crossing any SRAM finger zone.
+add_pdn_stripe -grid core -layer Metal4 -width 2.4 -pitch 560 -spacing 8 -offset 18 -extend_to_boundary
+add_pdn_stripe -grid core -layer Metal4 -width 2.4 -pitch 560 -spacing 8 -offset 492 -number_of_straps 1 -extend_to_boundary
+add_pdn_stripe -grid core -layer Metal4 -width 2.4 -pitch 560 -spacing 8 -offset 702 -number_of_straps 1 -extend_to_boundary
+add_pdn_stripe -grid core -layer Metal4 -width 2.4 -pitch 560 -spacing 8 -offset 1002 -number_of_straps 1 -extend_to_boundary
 add_pdn_connect -grid core -layers {Metal1 Metal4}
-# No pocket decaps here: DECAP_CELLS in config.json lets OpenROAD fill
-# every paired row (including outer strips), satisfying Magic pSD.e/f.
+proc reserve_row_tap {block row left right} {
+    set db [ord::get_db]
+    set decap [$db findMaster sg13cmos5l_decap_8]
+    set spacer [$db findMaster sg13cmos5l_fill_1]
+    set box [$row getBBox]
+    set site [[$row getSite] getWidth]
+    set width [expr {[$decap getWidth] + [$spacer getWidth]}]
+    set middle [expr {($left + $right - $width) / 2}]
+    set x [expr {[$box xMin] + (($middle - [$box xMin]) / $site) * $site}]
+    if {$x < $left || $x + $width > $right} {
+        error "No space for diffusion tap in [$row getName]"
+    }
+    foreach {kind master} [list TAP $decap SPACER $spacer] {
+        set name PE256_${kind}_[$row getName]
+        set inst [$block findInst $name]
+        if {$inst eq "NULL"} {
+            set inst [odb::dbInst_create $block $master $name]
+            $inst setOrient R0
+            $inst setLocation $x [$box yMin]
+        } elseif {[[$inst getMaster] getName] ne [$master getName] ||
+                  [$inst getLocation] ne [list $x [$box yMin]] ||
+                  [$inst getOrient] ne "R0" || [$inst getPlacementStatus] ni {FIRM LOCKED}} {
+            error "Existing diffusion tap or spacer disagrees with the floorplan at $name"
+        }
+        # OpenROAD removes FIRM spacers before detailed placement. LOCKED
+        # preserves the diffusion tap and its paired site through that cleanup.
+        $inst setPlacementStatus LOCKED
+        foreach {pin supply} {VDD VPWR VSS VGND} {
+            [$inst findITerm $pin] connect [$block findNet $supply]
+        }
+        incr x [$master getWidth]
+    }
+}
+
+# Short row segments beside the outer SRAMs and the top edge above the
+# right SRAM can otherwise contain only fillers along a diffusion rail.
+proc tap_outer_rows {block} {
+    set core [$block getCoreArea]
+    set upper_row ""
+    set upper_y -1
+    foreach row [$block getRows] {
+        if {[$row getOrient] ne "R0"} {continue}
+        set box [$row getBBox]
+        set at_left [expr {[$box xMin] == [$core xMin]}]
+        set at_right [expr {[$box xMax] == [$core xMax]}]
+        if {$at_left != $at_right} {
+            reserve_row_tap $block $row [$box xMin] [$box xMax]
+        } elseif {$at_left && [$box yMin] > $upper_y} {
+            set upper_row $row
+            set upper_y [$box yMin]
+        }
+    }
+    set right_sram_left -1
+    foreach inst [$block getInsts] {
+        if {[string match RM_IHPSG13_1P_* [[$inst getMaster] getName]]} {
+            set right_sram_left [expr {max($right_sram_left, [[$inst getBBox] xMin])}]
+        }
+    }
+    if {$upper_row eq "" || $right_sram_left < 0} {error "Missing top row or SRAM"}
+    reserve_row_tap $block $upper_row $right_sram_left [$core xMax]
+}
 # The 8x4 template puts a full-height 2.40 um Metal4 VPWR trunk just right of
 # the uio_oe[7] pad column. Retract the trunk's left edge so the pad keeps
 # >= 0.50 um clearance (previously only 30 nm over its M4 edge) while the
@@ -77,13 +141,17 @@ proc trim_tt_vpwr_trunk {block} {
     }
     set new_left [expr {max($old_left+100, $obs+500)}]
     if {$new_left >= $right} {error "TT trim leaves no VPWR trunk width (obs=$obs right=$right)"}
+    # The IHP TT precheck requires a power pin at least 2.10 um wide.
+    # At the template pad edge (29.91 um), 0.50 um clearance puts the
+    # left edge at 30.41 um, so the right edge must reach 32.51 um.
+    set new_right [expr {max($right, $new_left+2100)}]
     set stripes 0
     foreach wire [$vpwr getSWires] {
         foreach box [$wire getWires] {
             if {[$box isVia] || [$box getTechLayer] ne $m4 ||
                 [$box xMin] != $old_left || [$box xMax] != $right ||
                 [$box yMin] != [$die yMin] || [$box yMax] != [$die yMax]} {continue}
-            odb::dbSBox_create $wire $m4 $new_left [$box yMin] $right [$box yMax] STRIPE
+            odb::dbSBox_create $wire $m4 $new_left [$box yMin] $new_right [$box yMax] STRIPE
             odb::dbSBox_destroy $box
             incr stripes
         }
@@ -96,7 +164,7 @@ proc trim_tt_vpwr_trunk {block} {
             # PDN generation also creates two redundant 0.20 um endpoint
             # labels. Keep just the full rectangle so Magic exports one port.
             if {[$box yMin]==[$die yMin] && [$box yMax]==[$die yMax]} {
-                odb::dbBox_create $pin $m4 $new_left [$box yMin] $right [$box yMax]
+                odb::dbBox_create $pin $m4 $new_left [$box yMin] $new_right [$box yMax]
                 incr full_height_pins
             }
             odb::dbBox_destroy $box
@@ -116,6 +184,7 @@ proc connect_sram_fingers {cmd code result action} {
     set m4 [[ord::get_db_tech] findLayer Metal4]
     set m3 [[ord::get_db_tech] findLayer Metal3]
     set core [$block getCoreArea]
+    set die [$block getDieArea]
     set left [$core xMin]
     set right [$core xMax]
     set row_height 3780
@@ -133,7 +202,7 @@ proc connect_sram_fingers {cmd code result action} {
                     if {$candidate ne "NULL" && [string match "via3_4_*" [$candidate getName]]} {
                         set via $candidate
                     }
-                } elseif {[[$box getTechLayer] getName] eq "Metal4" && [$box getDY] > 300000} {
+                } elseif {[[$box getTechLayer] getName] eq "Metal4" && [$box yMin] == [$die yMin] && [$box yMax] == [$die yMax]} {
                     lappend trunks [expr {([$box xMin]+[$box xMax])/2}]
                 }
             }
@@ -216,6 +285,7 @@ proc connect_sram_fingers {cmd code result action} {
         }
     }
     trim_tt_vpwr_trunk $block
+    tap_outer_rows $block
     if {$connected != 356} {error "Expected 356 SRAM finger connections, got $connected"}
     puts "Connected $connected SRAM Metal4 power fingers to the Metal3 grid."
 }

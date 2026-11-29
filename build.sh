@@ -4,15 +4,16 @@
 # Modes:
 #   --fastasic (default) : Run FastASIC end-to-end (RTL -> synth + Lean rule resizer
 #                          -> fastpnr 8x4 TT tile + 3 SRAMs -> lsta SPEF -> GDS + KLayout PNGs)
-#   --signoff            : Extract & verify the signed-off LibreLane TT layout zip
-#                          (pe256/rtl/signoff/routed-layout.zip) -> GDS + KLayout PNGs
+#   --signoff            : Check the frozen signed-off TT layout zip
+#                          (pe256/rtl/signoff/routed-60mhz.zip) -> GDS + KLayout PNGs.
+#                          Extracts, hash-checks, renders and simulates; does not rebuild.
 #
 # Usage: ./pe256/build.sh [options]
 #   --fastasic | --signoff   build backend (default: --fastasic)
 #   --map delay|area         FastASIC mapping goal (default: delay)
 #   --threads N              fastpnr detailed-routing threads (default: 8)
 #   --skip-sim               skip 12-program protocol simulator suite
-#   --skip-gl                skip 98/98 post-route/post-synth gate-level cosim
+#   --skip-gl                skip post-route/post-synth gate-level cosim
 #   --drc                    run IHP KLayout maximal DRC (FastASIC mode)
 #   --lvs                    run IHP KLayout LVS (FastASIC mode)
 #   --open                   open KLayout GUI (if installed) or rendered PNGs
@@ -72,7 +73,7 @@ if [ "$MODE" = fastasic ]; then
   python3 "$SELF/scripts/audit_isa_v2.py" --netlist "$NETLIST"
 else
   echo "==> [2/4] Extract signed-off TT LibreLane GDS/LEF/netlist & run ISA/netlist audit"
-  ZIP="$SELF/rtl/signoff/routed-layout.zip"
+  ZIP="$SELF/rtl/signoff/routed-60mhz.zip"
   unzip -q -o -j "$ZIP" \
     submission/tt_um_pe256.gds \
     submission/tt_um_pe256.lef \
@@ -81,7 +82,17 @@ else
     scorecard.json \
     reports/tt-precheck/results.md \
     -d "$OUT/"
-  shasum -a 256 "$OUT/tt_um_pe256.gds" "$OUT/tt_um_pe256.nl.v"
+  (
+    cd "$OUT"
+    python3 - <<'PY' | shasum -a 256 -c
+import json
+from pathlib import Path
+
+score = json.loads(Path("scorecard.json").read_text())
+print(score["GDS_SHA256"], " tt_um_pe256.gds")
+print(score["functional_netlist_SHA256"], " tt_um_pe256.nl.v")
+PY
+  )
   python3 "$SELF/scripts/audit_isa_v2.py" --netlist "$OUT/tt_um_pe256.nl.v"
   NETLIST="$OUT/tt_um_pe256.nl.v"
   GDS="$OUT/tt_um_pe256.gds"
@@ -117,7 +128,7 @@ print(f"PNGs -> {out_png}, {out_zoom}")
 PY
 fi
 
-echo "==> [3/4] Black-box 98/98 RTL & IHP gate-level cosim"
+echo "==> [3/4] Black-box RTL & IHP gate-level cosim"
 iverilog -g2012 -I "$SELF/tb" -o "$OUT/tb_rtl.vvp" \
   "$SELF/rtl/tt_um_pe256_v2.v" "$SELF/rtl/"pe256_*_v2.v "$SELF/rtl/"pe256_sram_*.v \
   "$SELF/tb/tb_pe256_v2.v"

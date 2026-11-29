@@ -1,5 +1,34 @@
 # PE-256 v2.0.4 implementation results
 
+## Current 60 MHz release
+
+The layout in `routed-60mhz.zip` is frozen: it cannot be rebuilt from the
+repo. It was finished by hand-applied fixes on saved OpenROAD databases
+(`physical/checkpoints/`, `physical/eco/`), placed with the archived
+`physical/early-pdn.tcl` power-grid script, which is earlier than the
+committed `rtl/pdn.tcl`. `./build.sh --signoff` checks this frozen layout
+(extract, hash-check, render, simulate); it does not rebuild it.
+
+The 29 November 2026 release uses the 13 canonical RTL files and the three IHP SRAMs on the 8×4 Tiny Tapeout template. The archive contains the final GDS, LEF, powered and functional netlists, DEF, extracted SPEF, SDC, verification reports, physical repair checkpoints and SHA-256 manifest. [Download the 60 MHz release](routed-60mhz.zip).
+
+| Extracted corner | Worst setup slack | Worst hold slack |
+| --- | ---: | ---: |
+| Slow, 1.08 V, 125 °C | +1.62012 ns | +0.45885 ns |
+| Typical, 1.20 V, 25 °C | +3.22017 ns | +0.19676 ns |
+| Fast, 1.32 V, −40 °C standard cells | +4.15104 ns | +0.04253 ns |
+
+OpenSTA used a 16.6667 ns propagated clock, 0.25 ns uncertainty and input and output delays of 20% of the period. All three corners have zero setup, hold, slew, capacitance and fanout violations. To replay timing from the extracted archive, run `bash replay-timing.sh` with OpenSTA on PATH and `PDK_ROOT` set to the parent of `ihp-sg13cmos5l`.
+
+The router, antenna checks and foundry KLayout deck reported zero violations. Netgen LVS matched uniquely, Magic reported zero illegal extraction overlaps, and the Magic and KLayout streamouts passed XOR. The full-GDS Magic checker reported 311,251 rectangles. Their combined area for each rule exactly matches the independently placed vendor SRAM reference. LibreLane ended with one deferred error for that raw count. The stock report and the rule-by-rule reference comparison are both in the archive. Mask-by-mask comparison also confirmed the original SRAM geometry at all three placements.
+
+Tiny Tapeout passed 10/10 prechecks. The RTL and routed gate netlist passed all 120 testbench cases, and the protocol suite passed 38/38. A reset and transition proof covers RTL through synthesis. A second proof compares 10,355 state-input and output functions between synthesis and the final route.
+
+The final route starts from a saved detailed-routing checkpoint. The repair locks 59 diffusion taps, resizes seven cells, inserts buffers on two routing passes and verifies the resulting GDS. The grid connects all 356 SRAM power fingers. With the block-level supply-source model, worst static drops were 2.04 mV on VPWR and 1.93 mV on VGND. The archive includes both starting databases and the recorded operations in `physical/`.
+
+Run `./build.sh --signoff` from the project root to extract the release, check the GDS and netlist hashes, render the layout and run the simulations. The GDS SHA-256 is `cca6f264fda908a7c44e63c316c6c56726b4101e4822098cb237f2732087fed1`.
+
+## Archived dual5 implementation
+
 The lead accepted dual5 for 60 MHz operation at all three extracted timing corners. The 120 MHz target remains unmet at the slow and typical corners.
 
 The canonical Tiny Tapeout top is `tt_um_pe256`. Core 0 and core 1 each have a private 512 × 32 single-port SRAM. The shared logic analyzer has a 512 × 16 single-port SRAM. Together they provide 5 KiB.
@@ -23,7 +52,7 @@ The simulations used the IHP standard-cell and SRAM functional models. The proto
 
 [Download both netlists, timing and proof logs, test fixtures, per-case results and replay script](gate-verification.zip). Extract the archive and run `bash replay.sh` with Icarus Verilog and the IHP PDK installed. Set `PDK_ROOT` to the directory containing `ihp-sg13cmos5l`.
 
-## Physical signoff
+### Archived physical signoff
 
 The official 8×4 LibreLane run used Metal1 through Metal4 for signals and a 15% global routing reserve. OpenROAD connected all 264 SRAM supply fingers through the sparse power grid and verified both supplies. Global routing reported zero overflow. After two antenna repairs the final detailed route contained 2,048,187 µm of wire, with zero TritonRoute violations and zero antenna violations. In 54 filler-only row segments beside the two outer SRAMs, a seven-site decap and a one-site filler complete the diffusion taps. All other empty sites use standard fillers. The 33,854 routed signal nets and their extracted resistance and capacitance records are identical to the prior route. A separate replay of the canonical floorplan placed all 54 pairs at the released coordinates. Its first VPWR trunk is 2.30 µm wide and clears the fixed uio_oe[7] pad by 0.27 µm. Worst static supply drops at nominal voltage were 5.93 mV on VPWR and 5.39 mV on VGND.
 
@@ -33,7 +62,7 @@ A Yosys SAT miter proved all 10,331 paired state-element inputs and top-level ou
 
 A second proof compares the 13 canonical RTL source files directly with the released physical netlist. It covers 3,288 RTL state bits, 3,301 physical flip-flops, all 24 output pins and all 404 SRAM input bits. The three SRAMs can return any matching 80-bit read data. Starting from independently arbitrary flip-flop values, Yosys SAT proves the state correspondence after three clocks with reset asserted. A separate inductive proof covers every following rising edge and asynchronous reset, including preservation of the CPU and host state encodings and the analyzer FIFO read-pointer range. A negative control that tied the host argument bit 4 flip-flop input low failed the proof.
 
-### Extracted timing
+#### Extracted timing
 
 OpenSTA used the final routed netlist and OpenRCX SPEF. At 60 MHz all three corners passed both setup and hold. At 120 MHz the slow and typical corners failed setup. The 60 MHz checks used a 16.6667 ns period and 3.3333 ns input and output delays. The same checks at 8.333 ns with 1.6666 ns input and output delays reproduced the official setup and hold values to within 0.000002 ns.
 
@@ -47,7 +76,7 @@ OpenSTA also reported six maximum-capacitance violations and 260 maximum-fanout 
 
 With I/O delays at 20% of the period, the final slow-corner netlist and SPEF passed at 63.6719 MHz and failed at 63.7109 MHz.
 
-### Physical verification
+#### Physical verification
 
 The complete Tiny Tapeout precheck passed 10 of 10 checks, including the SG13CMOS5L foundry KLayout DRC deck. The separate official LibreLane KLayout DRC also reported zero violations. Netgen LVS matched uniquely with zero unmatched devices, nets, pins or properties. The stock flow used Magic extraction from the physical DEF/LEF with the vendor SRAM netlists. Magic extraction reported zero illegal overlaps.
 
@@ -57,7 +86,7 @@ At release acceptance, the independent FastASIC detailed route was still running
 
 [Download the release GDS, abstract LEF, gate netlists, DEF, SPEF, SDC, timing reports, precheck reports and SHA-256 manifest](routed-layout.zip). After extraction, run `bash replay-timing.sh` with OpenSTA, `bash replay-gates.sh` with Icarus Verilog or `bash replay-equivalence.sh` with Yosys and Python 3. Run `bash replay-rtl-equivalence.sh` for the direct source-to-routed proof. Set `PDK_ROOT` to the directory containing `ihp-sg13cmos5l`. The timing replay prints the measured setup and hold slacks for all six corner and clock combinations.
 
-### 120 MHz timing investigation
+#### 120 MHz timing investigation
 
 At 120 MHz the released slow-corner design has 2,843 distinct failing timing endpoints. The worst path goes from host argument bit 4 to core 0 pad output-enable bit 7. Across the 2,843 endpoints, the worst path for 763 starts at core 1 CFG5 bit 2 and the worst path for 729 starts at core 0 instruction destination bit 1. The archive includes each endpoint, its worst launch pin, both signals and the measured slack.
 

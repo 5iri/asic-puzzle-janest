@@ -24,10 +24,10 @@ set -u
 START=$SECONDS
 
 SELF=$(cd "$(dirname "$0")" && pwd)
-ROOT=$(cd "$SELF/../.." && pwd)
+ROOT=$(cd "$SELF/.." && pwd)
 
 TOP=tt_um_pe256
-RTL=$ROOT/pe256/rtl
+RTL=$ROOT/rtl
 OUT=""
 HARDEN=false
 MACRO=false
@@ -44,7 +44,15 @@ done
 if [ -z "$OUT" ]; then OUT=$(mktemp -d "${TMPDIR:-/tmp}/pe256tt.XXXXXX"); fi
 mkdir -p "$OUT"
 
-json_str() { printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g')"; }
+json_str() {
+  local value=$1
+  value=${value//\\/\\\\}
+  value=${value//\"/\\\"}
+  value=${value//$'\n'/\\n}
+  value=${value//$'\r'/\\r}
+  value=${value//$'\t'/\\t}
+  printf '"%s"' "$value"
+}
 bool_of() { if [ "$1" = "0" ]; then printf 'true'; else printf 'false'; fi; }
 
 shopt -s nullglob
@@ -80,12 +88,14 @@ if $HAVE_YOSYS && $HAVE_SRCS; then
   YOSYS_RAN=true
   YS=$OUT/synth.ys
   {
-    echo "read_verilog -sv ${YOSYS_DEFS[*]} ${SRCS[*]}"
+    printf 'read_verilog -sv %s' "$YOSYS_DEFS"
+    printf ' "%s"' "${SRCS[@]}"
+    printf '\n'
     echo "hierarchy -check -top $TOP"
     echo "proc; opt; fsm; opt; memory; opt"
     echo "synth -top $TOP"
     echo "stat"
-    echo "write_verilog $OUT/yosys_netlist.v"
+    printf 'write_verilog -noattr -noexpr "%s/yosys_netlist.v"\n' "$OUT"
   } > "$YS"
   if yosys -Q -T -l "$OUT/yosys.log" "$YS" >"$OUT/yosys.stdout" 2>&1; then
     YOSYS_OK=true
@@ -118,7 +128,8 @@ if $HAVE_OPENROAD; then
   if $YOSYS_OK && [ -f "$OUT/yosys_netlist.v" ]; then
     OPENROAD_RAN=true
     # Minimal read check: do not attempt full P&R here (LibreLane owns that).
-    if openroad -no_splash -exit "read_verilog $OUT/yosys_netlist.v; exit" >"$OUT/openroad.log" 2>&1; then
+    echo 'read_verilog $::env(PE256_CHECK_NETLIST)' > "$OUT/read_netlist.tcl"
+    if PE256_CHECK_NETLIST="$OUT/yosys_netlist.v" openroad -no_splash -exit "$OUT/read_netlist.tcl" >"$OUT/openroad.log" 2>&1; then
       OPENROAD_OK=true
     fi
   fi

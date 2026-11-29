@@ -25,7 +25,9 @@ the annoying part with the old version was timing. branches and loads and stuff 
 - `spec/` - the isa is `isa_v2.json`, 16-bit encoding, 2 instructions per word. the pdf/html is built from it so spec and rtl cant drift.
 - `scripts/` - audit script that checks the netlist has the right srams, no latches, sane utilization, plus flow helpers.
 - `rtl/signoff/` - the receipts. routed gds/lef/def/spef, gate sims, sta reports, drc/lvs, equivalence proofs. `README.md` in there has the full nerdy version.
-- `build.sh` - one script to redo everything.
+- `build.sh` - one script to verify everything. `--fastasic` rebuilds RTL
+  to GDS through the FastASIC flow; `--signoff` only checks the frozen
+  layout in `rtl/signoff/routed-60mhz.zip` and does not rebuild it.
 
 ## how i did it
 
@@ -44,11 +46,11 @@ no magic, just sim -> rtl -> gates -> layout -> prove it, over and over till the
 
 honest results:
 
-- 60 mhz passes everywhere. slow / typical / fast corners, setup + hold clean. slow corner tops out around 63.6 mhz.
-- 120 mhz does not close. fast corner passes, slow and typical fail setup (~2800 endpoints, worst path is host arg bit -> pad oe). i tried upsizing + buffer repair, got it from -8ns to -5.4ns but thats still not closed. so its a 60 mhz chip, and thats what `info.yaml` says.
-- drc/lvs: tiny tapeout precheck 10/10, official klayout drc clean, netgen lvs matches clean. full-gds magic drc only flags stuff inside the vendor sram footprints, which is expected.
-- equivalence: yosys sat proved all 10k+ state bits + outputs between synth and routed, and rtl vs routed from reset + induction. negative control fails like it should.
-- gate sims: 68/68 + 98/98 pass on both the yosys netlist and the routed netlist.
+- 60 mhz passes setup and hold at the slow, typical and fast corners. the smallest margins are +1.620 ns for setup and +0.043 ns for hold. slew, capacitance and fanout all pass.
+- the earlier dual5 layout missed 120 mhz at the slow and typical corners. the current release is signed off at 60 mhz. [timing reports and release history](rtl/signoff/README.md)
+- tiny tapeout precheck passed 10/10, foundry klayout drc reported zero, and netgen lvs matched uniquely. every area flagged by magic matches the original vendor srams.
+- yosys proved rtl through synthesis and compared 10,355 state-input and output functions from synthesis to the final route.
+- all 120 testbench cases pass on both rtl and the routed netlist. the protocol suite passes 38/38.
 
 so yeah, functionally correct, physically clean, just not as fast as i originally wanted lmao.
 
@@ -60,18 +62,19 @@ you need python3, icarus verilog, and the ihp pdk (`PDK_ROOT` pointing at `ihp-s
 # full thing: sim suite + synth/pnr + gate cosims + gds pngs
 ./build.sh --fastasic
 
-# just re-verify the signed-off layout in rtl/signoff/routed-layout.zip
+# re-verify the frozen signed-off layout in rtl/signoff/routed-60mhz.zip
+# (check only, does not rebuild the layout)
 ./build.sh --signoff
 
 # skip the slow parts
 ./build.sh --fastasic --skip-sim --skip-gl
 ```
 
-that spits out `build/tt_um_pe256.gds`, `build/tt_um_pe256.png`, plus `rtl.log` / `gl.log` with lines like `RESULT pass=98 fail=0`.
+that spits out `build/tt_um_pe256.gds`, `build/tt_um_pe256.png`, plus `rtl.log` / `gl.log` with lines like `RESULT pass=120 fail=0`.
 
 ## the chip in numbers
 
-- tech: ihp sg13cmos5l, 8x4 tile, metal1-4 signals, ~2M um routed wire
+- tech: ihp sg13cmos5l, 8x4 tile, metal1-4 signals, 2.485M um routed wire
 - srams: 2x 512x32 for cores + 1x 512x16 for la = 5 kib
 - flops: ~3300, no latches
 - pins: 4-bit nibble host port (hd/hstb/hcmd -> hq/hack), 8 bidir pads with ownership so you cant short two drivers together

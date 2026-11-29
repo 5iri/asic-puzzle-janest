@@ -19,9 +19,9 @@
     A_BIST_BM
 `ifdef USE_POWER_PINS
     ,
-    inout \VDD! ,
-    inout \VDDARRAY! ,
-    inout \VSS!
+    \VDD! ,
+    \VDDARRAY! ,
+    \VSS!
 `endif
 );
 
