@@ -12,7 +12,7 @@ this is pe256 v2.0.4. its a small asic that speaks real wires. you load tiny pro
 
 ## why did i build this
 
-i wanted one piece of silicon that could pretend to be a bunch of different peripherals without changing hardware. same chip, different firmware, and you get a uart one minute, a can node the next, an i2c eeprom after that.
+i wanted one chip that could act like a real peripheral even when the other end interrupts a transfer. firmware picks which pin events can stop a shift, and the bit engine handles them while the program is still waiting for a byte. when an i2c controller sends a repeated start, the eeprom drops the unfinished receive and listens for a new address. on usb low-speed, the last bit can stretch long enough to look like an extra bit. when the packet ends, the receiver discards that extra sample and restores the crc to its value after the last complete byte. same pin monitors, different firmware.
 
 the annoying part with the old version was timing. branches and loads and stuff decisions all stole clocks right in the middle of a bit, so the wire saw bubbles. this version gives wire transitions their own sequencer. firmware queues a field and goes off to do other work while the bit engine holds the timing. crc and stuffing live downstream where they belong.
 
