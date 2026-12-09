@@ -900,17 +900,24 @@ module tb_pe256_v2;
       // satisfies the level, so the trigger record is the initial-high
       // sample at TRIG_PTR=1; the driven 0 then 1 are the two post-trigger
       // change records. 3 change records (delta+sample pairs), WR_PTR=6.
-      core_sel(4'd4); hcmd(4'h8); // STOP LA
+      // Clear prior sticky attention sources so the final attn==0 proves
+      // this block ran clean (ATTN = global_err || la_error || core attn).
+      core_sel(4'hF); do_clr; // global_err
+      core_sel(4'h0); do_clr; // core0 attn (idle here)
+      core_sel(4'h1); do_clr; // core1 attn (idle here)
+      core_sel(4'd4); do_clr; // la_error
+      core_sel(4'd4); hcmd(4'h8); // STOP LA (ensure idle)
+      check(attn == 0, "LA setup ATTN clear");
       // LACFG0: MODE=1 periodic LADIV=7, TRIG=0 immediate; LACFG2 POST=3
       wcfg(4'd0, mk_lacfg0(2'd1, 16'd7, 2'd0, 2'd0));
       wcfg(4'd1, 32'h00000000);
       wcfg(4'd2, 32'h00000003);
       hcmd(4'h7); // RUN = arm LA
       repeat (200) @(posedge clk);
-      hcmd(4'h8); // STOP
+      // Auto-stop check BEFORE explicit STOP: POST=3 must finish on its own.
       do_stat(st); // LA STATUS readback 6
       check(st[19] == 1, "LA periodic triggered immediate");
-      check(st[18] == 0, "LA periodic stopped after POST");
+      check(st[18] == 0, "LA periodic auto-stopped before STOP");
       check(st[17:9] == 9'd0, "LA periodic TRIG_PTR 0 this launch");
       check(st[8:0] == 9'd4, "LA periodic WR_PTR 4 trigger+3 post");
       check(st[21] == 0 && st[20] == 0, "LA periodic no OVF/WRAP");
@@ -921,6 +928,7 @@ module tb_pe256_v2;
       check(w0 == 32'h000040FF && w1 == 32'h000040FF, "LA periodic words2-3 sample 40FF");
       rcfg(4'd7, w0); // LOST
       check(w0[7:0] == 8'h00, "LA periodic LOST 0");
+      hcmd(4'h8); // STOP (already auto-stopped; keeps state for pattern setup)
       // change mode + pattern trigger: MODE=2, TRIG=1, TMASK/TVAL pad0=1
       wcfg(4'd0, mk_lacfg0(2'd2, 16'd1, 2'd1, 2'd0));
       wcfg(4'd1, {16'h0001, 16'h0001}); // TMASK=1 TVAL=1
@@ -928,9 +936,10 @@ module tb_pe256_v2;
       hcmd(4'h7);
       tb_oe[0] = 1; tb_drv[0] = 0; repeat (30) @(posedge clk);
       tb_drv[0] = 1; repeat (200) @(posedge clk); // back high: post-trigger changes
-      hcmd(4'h8);
+      // Auto-stop check BEFORE explicit STOP: POST=2 must finish on its own.
       do_stat(st);
       check(st[19] == 1, "LA pattern trigger seen");
+      check(st[18] == 0, "LA pattern auto-stopped before STOP");
       check(st[17:9] == 9'd1, "LA pattern TRIG_PTR 1 this launch");
       check(st[8:0] == 9'd6, "LA pattern WR_PTR 6 three change records");
       check(st[21] == 0 && st[20] == 0, "LA pattern no OVF/WRAP");
@@ -945,8 +954,9 @@ module tb_pe256_v2;
       check(w0[15] == 1 && w1[7:0] == 8'hFF, "LA pattern words4-5 return to FF");
       rcfg(4'd7, w0);
       check(w0[7:0] == 8'h00, "LA pattern LOST 0");
-      do_stat(st);
-      check(st[3] == 0, "LA readout RD while stopped no ERR");
+      hcmd(4'h8); // STOP (already auto-stopped; keeps state for readout)
+      // LA STATUS has no ERR bit (bit 3 is WR_PTR[3]); LA errors feed ATTN.
+      check(attn == 0, "LA readout RD while stopped no ATTN");
       tb_oe[0] = 0;
       core_sel(4'h0);
     end
