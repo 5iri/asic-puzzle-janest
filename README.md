@@ -82,14 +82,12 @@ the standard package for the already-signed-off layout lives at the repo root:
 ```sh
 python3 scripts/prepare_tt_submission.py \
   --zip rtl/signoff/routed-60mhz.zip \
-  --gds gds/tt_um_pe256.gds \
-  --lef lef/tt_um_pe256.lef \
-  --verilog verilog/tt_um_pe256.v
+  --out submission
 ```
 
-that stages the frozen gds/lef/powered verilog, checks `sha256sums.txt`
-against the exact staged bytes, and fails closed unless the gds sha-256 is
+that validates `sha256sums.txt` and the pinned gds sha-256
 `cca6f264fda908a7c44e63c316c6c56726b4101e4822098cb237f2732087fed1`
+in memory and only then writes `submission/tt_um_pe256.{gds,lef,v}`
 before `custom_gds` (`pdk: ihp-sg13cmos5l`) publishes `tt_submission` for
 precheck. `./build.sh --signoff --out DIR` still re-verifies the same zip
 (check only, no rebuild). arch docs (`spec/`, `pinout_v2.md`) describe the
