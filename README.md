@@ -74,8 +74,8 @@ that spits out `build/tt_um_pe256.gds`, `build/tt_um_pe256.png`, plus `rtl.log` 
 
 ## tiny tapeout submission (ttihp27a, frozen 60 mhz gds)
 
-the standard package for the already-signed-off layout lives at the repo root:
-`info.yaml` (8x4, 60 mhz, two-core pinout), `src/` (relative symlinks to the
+the standard package for the already-signed-off layout lives at the repo root.
+it has `info.yaml` (8x4, 60 mhz, two-core pinout), `src/` (relative symlinks to the
 13 canonical rtl files, no copies), `docs/info.md`, plus
 `.github/workflows/gds.yaml` (`gds` -> `precheck`) and `docs.yaml`.
 
@@ -91,8 +91,8 @@ in memory and only then writes `submission/tt_um_pe256.{gds,lef,v}`
 before `custom_gds` (`pdk: ihp-sg13cmos5l`) publishes `tt_submission` for
 precheck. `./build.sh --signoff --out DIR` still re-verifies the same zip
 (check only, no rebuild). arch docs (`spec/`, `pinout_v2.md`) describe the
-legacy four-core reference; silicon here is the current two-core + la. the
-versioned archive (`routed-60mhz.zip`: 10/10 precheck, magic 311251 vendor
+legacy four-core reference. silicon here is the current two-core + la. the
+versioned archive (`routed-60mhz.zip` with 10/10 precheck, magic 311251 vendor
 macro markers all geometry matched to reference) is separate from fresh CI
 evidence. CI precheck/docs are only claimed once those workflows run green.
 

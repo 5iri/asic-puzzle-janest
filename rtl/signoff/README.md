@@ -11,13 +11,13 @@ committed `rtl/pdn.tcl`. `./build.sh --signoff` checks this frozen layout
 
 The 29 November 2026 release uses the 13 canonical RTL files and the three IHP SRAMs on the 8×4 Tiny Tapeout template. The archive contains the final GDS, LEF, powered and functional netlists, DEF, extracted SPEF, SDC, verification reports, physical repair checkpoints and SHA-256 manifest. [Download the 60 MHz release](routed-60mhz.zip).
 
-Submission packaging (ttihp27a): `scripts/prepare_tt_submission.py --zip
+For ttihp27a submission packaging, `scripts/prepare_tt_submission.py --zip
 rtl/signoff/routed-60mhz.zip --out submission` validates `sha256sums.txt` and
 the pinned GDS `cca6f264fda908a7c44e63c316c6c56726b4101e4822098cb237f2732087fed1`
 in memory and only then writes `tt_um_pe256.{gds,lef,v}` into the single
 output directory before `custom_gds` (`pdk: ihp-sg13cmos5l`, workflow `gds`)
 publishes `tt_submission` for precheck. Root `info.yaml`/`src/` expose the same 13 RTL
-files for docs; the shipped GDS stays frozen.
+files for docs. The shipped GDS stays frozen.
 
 | Extracted corner | Worst setup slack | Worst hold slack |
 | --- | ---: | ---: |
