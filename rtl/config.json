@@ -140,6 +140,7 @@
     "sg13cmos5l_fill_*"
   ],
   "MAGIC_WRITE_LEF_PINONLY": true,
+  "ERROR_ON_MAGIC_DRC": false,
   "PL_TIMING_DRIVEN": true,
   "PNR_CORNERS": ["nom_slow_1p08V_125C"],
   "RSZ_CORNERS": [

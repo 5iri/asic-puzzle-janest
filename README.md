@@ -96,6 +96,14 @@ versioned archive (`routed-60mhz.zip` with 10/10 precheck, magic 311251 vendor
 macro markers all geometry matched to reference) is separate from fresh CI
 evidence. CI precheck/docs are only claimed once those workflows run green.
 
+### cmos5l rtl build
+
+Run **CMOS5L RTL to GDS** from GitHub Actions to harden the RTL with Tiny
+Tapeout's `ttihp27a` LibreLane flow. It uses the existing 8×4, 60 MHz
+configuration in `rtl/`, publishes `tt_submission`, and runs Tiny Tapeout
+precheck. Magic still reports its SRAM markers. The precheck runs the foundry
+KLayout DRC deck. Use the `gds` workflow above for the frozen submission.
+
 ## the chip in numbers
 
 - tech: ihp sg13cmos5l, 8x4 tile, metal1-4 signals, 2.485M um routed wire
