@@ -215,6 +215,92 @@ module tb_pe256_v2;
     begin hcmd(4'hE); hdat(4'h9); hdat(b[7:4]); hdat(b[3:0]); end
   endtask
 
+  // Shared I2C wire observer (pads SCL=6/SDA=7 only, polled on clk edges;
+  // no hierarchical peeks). Waits for START (SDA 1->0 while SCL==1),
+  // captures 8 SDA bits on SCL rises into obyte, then handles the ACK slot:
+  // drive_ack=0 (solo NACK) releases SDA and samples the released high;
+  // drive_ack=1 (peer ACK) waits SCL fall, pulls SDA low through the ACK
+  // high, samples it, and releases on the next fall. oseen=1 only when
+  // START + 8 bits + ACK rise were all observed. obyte init 0x00 (vs
+  // expected 0xA0) and oack init X so a timeout cannot pass the checks.
+  task i2c_wire_xfer;
+    input drive_ack;
+    output [7:0] obyte;
+    output oack;
+    output oseen;
+    reg pscl, psda;
+    integer to, n;
+    reg saw;
+    begin : xblk
+      obyte = 8'h00; oack = 1'bx; oseen = 1'b0;
+      pscl = uio_pins[6]; psda = uio_pins[7];
+      // wait START (or timeout)
+      to = 0; saw = 0;
+      while (to < 200000 && !saw) begin
+        @(posedge clk); to = to + 1;
+        if (pscl == 1'b1 && uio_pins[6] == 1'b1 && psda == 1'b1 && uio_pins[7] == 1'b0)
+          saw = 1;
+        else begin pscl = uio_pins[6]; psda = uio_pins[7]; end
+      end
+      if (!saw) disable xblk;
+      // capture 8 bits on SCL rises (or timeout)
+      pscl = uio_pins[6];
+      to = 0; n = 0;
+      while (n < 8 && to < 200000) begin
+        @(posedge clk); to = to + 1;
+        if (pscl == 1'b0 && uio_pins[6] == 1'b1) begin
+          obyte = {obyte[6:0], uio_pins[7]};
+          n = n + 1;
+        end
+        pscl = uio_pins[6];
+      end
+      if (n != 8) disable xblk;
+      if (drive_ack) begin
+        // wait SCL fall, then pull SDA low for the ACK slot
+        to = 0; saw = 0;
+        while (to < 200000 && !saw) begin
+          @(posedge clk); to = to + 1;
+          if (pscl == 1'b1 && uio_pins[6] == 1'b0) saw = 1;
+          else pscl = uio_pins[6];
+        end
+        if (!saw) disable xblk;
+        tb_oe[7] = 1; tb_drv[7] = 0;
+        // wait ACK rise and sample (peer drives 0)
+        to = 0; saw = 0;
+        while (to < 200000 && !saw) begin
+          @(posedge clk); to = to + 1;
+          if (pscl == 1'b0 && uio_pins[6] == 1'b1) begin
+            oack = uio_pins[7]; saw = 1;
+          end else pscl = uio_pins[6];
+        end
+        // hold through high, release on the next fall (best effort)
+        if (saw) begin
+          to = 0;
+          begin : relblk
+            while (to < 200000) begin
+              @(posedge clk); to = to + 1;
+              if (pscl == 1'b1 && uio_pins[6] == 1'b0) disable relblk;
+              pscl = uio_pins[6];
+            end
+          end
+        end
+        tb_oe[7] = 0;
+        if (!saw) disable xblk;
+      end else begin
+        // solo NACK: next SCL rise is the released ACK slot
+        to = 0; saw = 0;
+        while (to < 200000 && !saw) begin
+          @(posedge clk); to = to + 1;
+          if (pscl == 1'b0 && uio_pins[6] == 1'b1) begin
+            oack = uio_pins[7]; saw = 1;
+          end else pscl = uio_pins[6];
+        end
+        if (!saw) disable xblk;
+      end
+      oseen = 1'b1;
+    end
+  endtask
+
   task wait_run0; input integer maxc; output done;
     integer k; reg [31:0] st;
     begin done = 0;
@@ -806,11 +892,14 @@ module tb_pe256_v2;
     // ================= LA: capture + trigger =================
     begin : la
       // LA periodic 1-word capture of pads while cores idle, then change mode
-      // with pattern trigger on pad0 rising. Read back via CORE 4 ADDR+RD.
+      // with level pattern trigger pad0=1. Read back via CORE 4 ADDR+RD.
       // Periodic uses TRIG=0 immediate + POST=3: exactly 4 sample records
       // (trigger + 3 post) then auto-stop; pads idle pullup (0xFF), no cores
       // live, MARK 0 => sample 0x40FF. Pattern uses change mode + TMASK/TVAL
-      // pad0=1 + POST=2: 3 change records (delta+sample pairs), trigger at 1.
+      // pad0=1 (level, not edge) + POST=2: the idle-high bus already
+      // satisfies the level, so the trigger record is the initial-high
+      // sample at TRIG_PTR=1; the driven 0 then 1 are the two post-trigger
+      // change records. 3 change records (delta+sample pairs), WR_PTR=6.
       core_sel(4'd4); hcmd(4'h8); // STOP LA
       // LACFG0: MODE=1 periodic LADIV=7, TRIG=0 immediate; LACFG2 POST=3
       wcfg(4'd0, mk_lacfg0(2'd1, 16'd7, 2'd0, 2'd0));
@@ -838,7 +927,7 @@ module tb_pe256_v2;
       wcfg(4'd2, 32'h00000002);
       hcmd(4'h7);
       tb_oe[0] = 1; tb_drv[0] = 0; repeat (30) @(posedge clk);
-      tb_drv[0] = 1; repeat (200) @(posedge clk); // trigger edge
+      tb_drv[0] = 1; repeat (200) @(posedge clk); // back high: post-trigger changes
       hcmd(4'h8);
       do_stat(st);
       check(st[19] == 1, "LA pattern trigger seen");
@@ -1102,17 +1191,18 @@ module tb_pe256_v2;
     // duplex (O+I) then releases SDA and samples the ACK slot listen-only
     // into RXB. IN_PIN=7 (SDA) so RXB truly uses SDA (the old IN_PIN=0
     // watched a pullup, making its NACK check vacuous: external SDA held
-    // low still scored NACK). Two black-box phases share one image:
+    // low still scored NACK). Two black-box phases share one image and one
+    // wire observer (i2c_wire_xfer, pads only, polled on clk):
     //   NACK: no peer (released pullup reads 1) -> RXB 0x01, wire 0xA0.
     //   ACK: TB peer pulls SDA low for the ACK slot -> RXB 0x00, wire 0xA0.
-    // A wire sampler independent of DUT clk captures the 8 SDA bits on SCL
-    // rising edges and the ACK slot level; the byte must be 0xA0 on the wire
-    // in both phases, proving the DUT drove SDA (not just RXB).
+    // The observer captures the 8 SDA bits on SCL rises and the ACK slot
+    // level; the byte must be 0xA0 on the wire in both phases, proving the
+    // DUT drove SDA (not just RXB). oseen=1 is required: outputs init to
+    // obyte=0x00/oack=X so a timeout (START/byte/ACK never seen) fails.
     begin : i2c
       reg [7:0] i2c_byte_n, i2c_byte_a;
       reg i2c_ack_n, i2c_ack_a;
-      reg i2c_pscl, i2c_psda;
-      integer i2c_to, i2c_n;
+      reg i2c_seen_n, i2c_seen_a;
       // ---- phase 1: solo NACK (no peer) ----
       core_sel(4'h1); do_disarm; do_stop; do_clr;
       ext_own(3'd6, 2'd3, 2'd0); // SCL shared OD
@@ -1132,51 +1222,18 @@ module tb_pe256_v2;
       cfgw[5] = mk_cfg5(8'd8, 8'd0, 1'b0);
       boot_core(9'd8, 7, 0);
       tb_oe[7] = 0;
-      i2c_byte_n = 0; i2c_ack_n = 1'b1; i2c_n = 0;
       fork
         begin do_run; wait_run0(400000, done); end
         begin : i2c_nack_wire
-          i2c_to = 0;
-          i2c_pscl = uio_pins[6]; i2c_psda = uio_pins[7];
-          // wait for START: SDA 1->0 while SCL==1
-          begin : i2c_nack_wait
-            while (i2c_to < 200000) begin
-              @(posedge clk); i2c_to = i2c_to + 1;
-              if (i2c_pscl == 1'b1 && uio_pins[6] == 1'b1 && i2c_psda == 1'b1 && uio_pins[7] == 1'b0) disable i2c_nack_wait;
-              i2c_pscl = uio_pins[6]; i2c_psda = uio_pins[7];
-            end
-          end
-          // capture 8 addr bits on SCL rises
-          i2c_pscl = uio_pins[6];
-          i2c_to = 0;
-          while (i2c_n < 8 && i2c_to < 200000) begin
-            @(posedge clk); i2c_to = i2c_to + 1;
-            if (i2c_pscl == 1'b0 && uio_pins[6] == 1'b1) begin
-              i2c_byte_n = {i2c_byte_n[6:0], uio_pins[7]};
-              i2c_n = i2c_n + 1;
-            end
-            i2c_pscl = uio_pins[6];
-          end
-          // ACK slot: next SCL rise
-          i2c_to = 0;
-          begin : i2c_nack_ack
-            while (i2c_to < 200000) begin
-              @(posedge clk); i2c_to = i2c_to + 1;
-              if (i2c_pscl == 1'b0 && uio_pins[6] == 1'b1) begin
-                i2c_ack_n = uio_pins[7];
-                disable i2c_nack_ack;
-              end
-              i2c_pscl = uio_pins[6];
-            end
-          end
+          i2c_wire_xfer(1'b0, i2c_byte_n, i2c_ack_n, i2c_seen_n);
         end
       join
       rcfg(4'd14, w0); // RXB holds the sampled ACK slot (1 bit -> 0x00/0x01)
       rcfg(4'd7, w1); do_stat(st);
-      $display("DBG i2c_nack wire=%h ack=%b rxb=%h bestat=%h stat=%h done=%0d", i2c_byte_n, i2c_ack_n, w0[23:16], w1[23:16], st, done);
-      check(done == 1 && i2c_byte_n == 8'hA0, "I2C NACK wire byte A0 driven on SDA");
-      check(done == 1 && i2c_ack_n == 1'b1, "I2C NACK wire ACK slot released high");
-      check(done == 1 && w0[23:16] == 8'h01, "I2C NACK RXB 01 via IN_PIN=SDA");
+      $display("DBG i2c_nack seen=%b wire=%h ack=%b rxb=%h bestat=%h stat=%h done=%0d", i2c_seen_n, i2c_byte_n, i2c_ack_n, w0[23:16], w1[23:16], st, done);
+      check(done == 1 && i2c_seen_n == 1'b1 && i2c_byte_n == 8'hA0, "I2C NACK wire byte A0 driven on SDA");
+      check(done == 1 && i2c_seen_n == 1'b1 && i2c_ack_n == 1'b1, "I2C NACK wire ACK slot released high");
+      check(done == 1 && i2c_seen_n == 1'b1 && w0[23:16] == 8'h01, "I2C NACK RXB 01 via IN_PIN=SDA");
       check_clean("I2C NACK no FAULT/ERR");
       do_disarm; do_stop;
       // ---- phase 2: peer ACK (TB pulls SDA low for ACK slot) ----
@@ -1185,70 +1242,19 @@ module tb_pe256_v2;
       ext_own(3'd7, 2'd3, 2'd0);
       boot_core(9'd8, 7, 0);
       tb_oe[7] = 0; tb_drv[7] = 1;
-      i2c_byte_a = 0; i2c_ack_a = 1'b1; i2c_n = 0;
       fork
         begin do_run; wait_run0(400000, done); end
         begin : i2c_ack_wire
-          i2c_to = 0;
-          i2c_pscl = uio_pins[6]; i2c_psda = uio_pins[7];
-          begin : i2c_ack_wait
-            while (i2c_to < 200000) begin
-              @(posedge clk); i2c_to = i2c_to + 1;
-              if (i2c_pscl == 1'b1 && uio_pins[6] == 1'b1 && i2c_psda == 1'b1 && uio_pins[7] == 1'b0) disable i2c_ack_wait;
-              i2c_pscl = uio_pins[6]; i2c_psda = uio_pins[7];
-            end
-          end
-          i2c_pscl = uio_pins[6];
-          i2c_to = 0;
-          while (i2c_n < 8 && i2c_to < 200000) begin
-            @(posedge clk); i2c_to = i2c_to + 1;
-            if (i2c_pscl == 1'b0 && uio_pins[6] == 1'b1) begin
-              i2c_byte_a = {i2c_byte_a[6:0], uio_pins[7]};
-              i2c_n = i2c_n + 1;
-            end
-            i2c_pscl = uio_pins[6];
-          end
-          // wait for SCL fall after 8th bit, then pull SDA low for ACK
-          i2c_to = 0;
-          begin : i2c_ack_fall
-            while (i2c_to < 200000) begin
-              @(posedge clk); i2c_to = i2c_to + 1;
-              if (i2c_pscl == 1'b1 && uio_pins[6] == 1'b0) disable i2c_ack_fall;
-              i2c_pscl = uio_pins[6];
-            end
-          end
-          tb_oe[7] = 1; tb_drv[7] = 0;
-          // wait for ACK rise and sample (should be driven 0)
-          i2c_to = 0;
-          begin : i2c_ack_ack
-            while (i2c_to < 200000) begin
-              @(posedge clk); i2c_to = i2c_to + 1;
-              if (i2c_pscl == 1'b0 && uio_pins[6] == 1'b1) begin
-                i2c_ack_a = uio_pins[7];
-                disable i2c_ack_ack;
-              end
-              i2c_pscl = uio_pins[6];
-            end
-          end
-          // hold through high, release on fall
-          i2c_to = 0;
-          begin : i2c_ack_rel
-            while (i2c_to < 200000) begin
-              @(posedge clk); i2c_to = i2c_to + 1;
-              if (i2c_pscl == 1'b1 && uio_pins[6] == 1'b0) disable i2c_ack_rel;
-              i2c_pscl = uio_pins[6];
-            end
-          end
-          tb_oe[7] = 0;
+          i2c_wire_xfer(1'b1, i2c_byte_a, i2c_ack_a, i2c_seen_a);
         end
       join
       tb_oe[7] = 0;
       rcfg(4'd14, w0);
       rcfg(4'd7, w1); do_stat(st);
-      $display("DBG i2c_ack wire=%h ack=%b rxb=%h bestat=%h stat=%h done=%0d", i2c_byte_a, i2c_ack_a, w0[23:16], w1[23:16], st, done);
-      check(done == 1 && i2c_byte_a == 8'hA0, "I2C ACK wire byte A0 driven on SDA");
-      check(done == 1 && i2c_ack_a == 1'b0, "I2C ACK wire slot driven low by peer");
-      check(done == 1 && w0[23:16] == 8'h00, "I2C ACK RXB 00 via IN_PIN=SDA");
+      $display("DBG i2c_ack seen=%b wire=%h ack=%b rxb=%h bestat=%h stat=%h done=%0d", i2c_seen_a, i2c_byte_a, i2c_ack_a, w0[23:16], w1[23:16], st, done);
+      check(done == 1 && i2c_seen_a == 1'b1 && i2c_byte_a == 8'hA0, "I2C ACK wire byte A0 driven on SDA");
+      check(done == 1 && i2c_seen_a == 1'b1 && i2c_ack_a == 1'b0, "I2C ACK wire slot driven low by peer");
+      check(done == 1 && i2c_seen_a == 1'b1 && w0[23:16] == 8'h00, "I2C ACK RXB 00 via IN_PIN=SDA");
       check_clean("I2C ACK no FAULT/ERR");
       do_disarm; do_stop; core_sel(4'h0);
     end
