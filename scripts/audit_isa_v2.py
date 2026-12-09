@@ -5,17 +5,30 @@ import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 import zlib
 from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SPEC = ROOT / "pe256/spec/isa_v2.json"
-TEMPLATE = ROOT / "proto_emu/tt/tech/ihp-sg13cmos5l/def/tt_block_8x4_pgvdd.def"
+# Repo root (this file lives at <repo>/scripts/audit_isa_v2.py), resolved
+# from __file__ so the audit works from any caller cwd and in a clone with
+# an arbitrary directory name.
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = ROOT / "spec/isa_v2.json"
+PINOUT_DEFAULT = ROOT / "spec/pinout_v2.md"
+# Frozen 8x4 TT template lives inside the signed-off release archive; it is
+# the default so a clean clone needs no sibling proto_emu checkout.
+# Use --template to override with an explicit DEF file.
+SIGNOFF_ZIP = ROOT / "rtl/signoff/routed-60mhz.zip"
+ZIP_TEMPLATE_INNER = "physical/tt_block_8x4_pgvdd.def"
+# Legacy sibling checkout (pre-freeze location); kept only as a fallback
+# when --template is not given and the signoff zip is unavailable.
+LEGACY_TEMPLATE = ROOT.parent / "proto_emu/tt/tech/ihp-sg13cmos5l/def/tt_block_8x4_pgvdd.def"
 CORE_RAM = "RM_IHPSG13_1P_512x32_c2_bm_bist"
 TRACE_RAM = "RM_IHPSG13_1P_512x16_c2_bm_bist"
 PRODUCT_RAMS = Counter({CORE_RAM: 2, TRACE_RAM: 1})
@@ -26,7 +39,50 @@ REFERENCE_PLACEMENT = (
     ("C2", CORE_RAM, "48.00", "446.04"), ("C3", CORE_RAM, "1190.40", "446.04"),
     ("LA", TRACE_RAM, "743.52", "257.04"),
 )
-PRODUCT_CONFIG = ROOT / "pe256/rtl/config.json"
+PRODUCT_CONFIG = ROOT / "rtl/config.json"
+
+
+def load_template_text(explicit=None):
+    """Return (DEF text, source label) for the 8x4 TT template.
+
+    Explicit --template paths win. Otherwise the frozen DEF embedded in
+    rtl/signoff/routed-60mhz.zip is used, so verification needs no sibling
+    checkout. A legacy sibling proto_emu path is a last-resort fallback.
+    """
+    if explicit is not None:
+        return Path(explicit).read_text(), str(explicit)
+    if SIGNOFF_ZIP.is_file():
+        try:
+            with zipfile.ZipFile(SIGNOFF_ZIP) as zf:
+                return zf.read(ZIP_TEMPLATE_INNER).decode(), f"{SIGNOFF_ZIP}!/{ZIP_TEMPLATE_INNER}"
+        except KeyError as e:
+            raise ValueError(f"{SIGNOFF_ZIP} missing {ZIP_TEMPLATE_INNER}: {e}")
+    if LEGACY_TEMPLATE.is_file():
+        return LEGACY_TEMPLATE.read_text(), str(LEGACY_TEMPLATE)
+    raise ValueError(
+        f"no template: {SIGNOFF_ZIP}!/{ZIP_TEMPLATE_INNER} not found "
+        f"(and no --template given, no legacy {LEGACY_TEMPLATE})")
+
+
+def find_fastasic():
+    """Locate the FastASIC binary for --probe-fastasic.
+
+    Checks the repo checkout, the historic sibling checkout, then PATH.
+    """
+    candidates = [
+        ROOT / "FastASIC" / "FastASIC",
+        ROOT.parent / "FastASIC" / "FastASIC",
+    ]
+    for cand in candidates:
+        if cand.is_file():
+            return str(cand)
+    found = shutil.which("FastASIC")
+    if found:
+        return found
+    raise ValueError(
+        "FastASIC not found (checked repo/FastASIC/FastASIC, "
+        "sibling ../FastASIC/FastASIC and PATH). --probe-fastasic needs a "
+        "FastASIC install; the frozen signoff audit (--netlist) does not.")
 
 
 def require(condition, message):
@@ -38,8 +94,7 @@ def ceil_div(value, divisor):
     return -(-value // divisor)
 
 
-def floorplan(template, pdk):
-    text = template.read_text()
+def floorplan_text(text, pdk, source="template"):
     unit = int(re.search(r"UNITS DISTANCE MICRONS (\d+) ;", text)[1])
     die = tuple(map(int, re.search(r"DIEAREA \( (\d+) (\d+) \) \( (\d+) (\d+) \)", text).groups()))
     rows = [tuple(map(int, match)) for match in re.findall(
@@ -89,6 +144,11 @@ def floorplan(template, pdk):
           f"{sites_left} remaining sites ({free_area:.4f} um2).")
 
 
+def floorplan(template, pdk):
+    # Back-compat wrapper: explicit Path still works (CLI --template).
+    return floorplan_text(Path(template).read_text(), pdk, source=str(template))
+
+
 def mapped_inventory(path):
     # A flat structural netlist emitted by FastASIC has one cell declaration per instance.
     verilog = re.sub(r"//[^\n]*|/\*.*?\*/", "", path.read_text(), flags=re.S)
@@ -113,7 +173,7 @@ def infer_probe(pdk):
         source = Path(directory) / "probe.v"
         netlist = source.with_name("mapped.v")
         source.write_text("module probe(\n" + ",\n".join(ports) + "\n);\n" + "\n".join(bodies) + "\nendmodule\n")
-        cmd = [str(ROOT/"FastASIC/FastASIC"), "-q", "--map", "area", "--top", "probe",
+        cmd = [find_fastasic(), "-q", "--map", "area", "--top", "probe",
                "-o", str(netlist), str(source)]
         proc = subprocess.run(cmd, text=True, capture_output=True, env={**os.environ, "PDK_ROOT": str(pdk)})
         require(proc.returncode == 0, f"FastASIC fixture failed:\n{proc.stderr}\n{proc.stdout[-2000:]}")
@@ -338,15 +398,23 @@ def audit_spec(spec, pdk, pinout):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--spec", type=Path, default=SPEC)
-    parser.add_argument("--pinout", type=Path, default=ROOT / "pe256/spec/pinout_v2.md")
-    parser.add_argument("--template", type=Path, default=TEMPLATE)
-    parser.add_argument("--pdk-root", type=Path, default=Path(os.environ.get("PDK_ROOT", Path.home()/"ttsetup/pdk")))
+    parser.add_argument("--spec", type=Path, default=SPEC,
+                        help="ISA JSON (default: spec/isa_v2.json next to repo root)")
+    parser.add_argument("--pinout", type=Path, default=PINOUT_DEFAULT,
+                        help="pinout markdown (default: spec/pinout_v2.md)")
+    parser.add_argument("--template", type=Path, default=None,
+                        help=f"explicit 8x4 DEF template (default: {ZIP_TEMPLATE_INNER} "
+                             f"inside {SIGNOFF_ZIP.name})")
+    parser.add_argument("--pdk-root", type=Path,
+                        default=Path(os.environ.get("PDK_ROOT", Path.home() / "ttsetup/pdk")),
+                        help="PDK root containing ihp-sg13cmos5l (default: $PDK_ROOT or ~/ttsetup/pdk; "
+                             "required for SRAM LEF checks)")
     parser.add_argument("--physical-only", action="store_true", help="check placement without reading the ISA")
     parser.add_argument("--probe-fastasic", action="store_true", help="map a temporary memory inference fixture")
     parser.add_argument("--netlist", type=Path, help="check actual FastASIC flat mapped design inventory")
     args = parser.parse_args()
-    floorplan(args.template, args.pdk_root)
+    template_text, template_source = load_template_text(args.template)
+    floorplan_text(template_text, args.pdk_root, source=template_source)
     if args.probe_fastasic:
         infer_probe(args.pdk_root)
     if args.netlist:
