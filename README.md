@@ -72,6 +72,32 @@ you need python3, icarus verilog, and the ihp pdk (`PDK_ROOT` pointing at `ihp-s
 
 that spits out `build/tt_um_pe256.gds`, `build/tt_um_pe256.png`, plus `rtl.log` / `gl.log` with lines like `RESULT pass=120 fail=0`.
 
+## tiny tapeout submission (ttihp27a, frozen 60 mhz gds)
+
+the standard package for the already-signed-off layout lives at the repo root:
+`info.yaml` (8x4, 60 mhz, two-core pinout), `src/` (relative symlinks to the
+13 canonical rtl files, no copies), `docs/info.md`, plus
+`.github/workflows/gds.yaml` (`gds` -> `precheck`) and `docs.yaml`.
+
+```sh
+python3 scripts/prepare_tt_submission.py \
+  --zip rtl/signoff/routed-60mhz.zip \
+  --gds gds/tt_um_pe256.gds \
+  --lef lef/tt_um_pe256.lef \
+  --verilog verilog/tt_um_pe256.v
+```
+
+that stages the frozen gds/lef/powered verilog, checks `sha256sums.txt`
+against the exact staged bytes, and fails closed unless the gds sha-256 is
+`cca6f264fda908a7c44e63c316c6c56726b4101e4822098cb237f2732087fed1`
+before `custom_gds` (`pdk: ihp-sg13cmos5l`) publishes `tt_submission` for
+precheck. `./build.sh --signoff --out DIR` still re-verifies the same zip
+(check only, no rebuild). arch docs (`spec/`, `pinout_v2.md`) describe the
+legacy four-core reference; silicon here is the current two-core + la. the
+versioned archive (`routed-60mhz.zip`: 10/10 precheck, magic 311251 vendor
+macro markers all geometry matched to reference) is separate from fresh CI
+evidence. CI precheck/docs are only claimed once those workflows run green.
+
 ## the chip in numbers
 
 - tech: ihp sg13cmos5l, 8x4 tile, metal1-4 signals, 2.485M um routed wire
