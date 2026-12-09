@@ -459,13 +459,21 @@ class Core:
         return True  # mode 3 shared: every core may pull low
 
     # -- SRAM byte helpers -------------------------------------------------------
+    def _pointer_fault(self) -> None:
+        # The 60 MHz core takes a hard fault before the instruction retires.
+        self.do_stop()
+        self.cause = 10
+        self.fault = True
+        self.rxv = 0
+        self.stream_frozen = False
+        self.commit_q.clear()
+        self.prefix_valid = False
+        self.bndbuf = (0, 0, 0, 0)
+        self.wd = 0
+
     def _check_ptr(self, addr: int) -> bool:
         if addr < self.code_top * 4 or addr > 2047:
-            self._set_cause(10)
-            self.do_release()
-            self.active = None
-            self.pending = None
-            self.live = False
+            self._pointer_fault()
             return False
         return True
 
@@ -572,17 +580,13 @@ class Core:
             # L = {X,Y}+1: X high byte, Y low byte (matches RTL dual3)
             L = (((self.x & 0xFF) << 8) | (self.y & 0xFF)) + 1
             tx0, rx0 = self.bp0 & 0x7FF, self.bp1 & 0x7FF
-            ok = True
-            for base in (tx0, rx0):
-                if base < self.code_top * 4 or base + L > 2048:
-                    ok = False
-            if not (tx0 == rx0 or (tx0 + L <= rx0 or rx0 + L <= tx0)):
-                ok = False
-            if not ok or L > 2048:
-                self._set_cause(10)
-                self.do_release()
-                self.pc = (self.pc + 1) & 0xFF
-                self.wd = 0
+            data_base = self.code_top * 4
+            tx_invalid = opd["o"] and (tx0 < data_base or tx0 + L > 2048)
+            rx_invalid = opd["i"] and (rx0 < data_base or rx0 + L > 2048)
+            overlap = (opd["o"] and opd["i"] and tx0 != rx0
+                       and tx0 < rx0 + L and rx0 < tx0 + L)
+            if L > 2048 or tx_invalid or rx_invalid or overlap:
+                self._pointer_fault()
                 return
             opd.update({"L": L, "tx_ptr": tx0, "rx_ptr": rx0,
                         "tx_done": 0, "rx_done": 0})
@@ -921,10 +925,7 @@ class Core:
         elif fn == 12:  # CRCLD
             w = arg
             if not (self.code_top <= w and w + 2 <= 511):
-                self._set_cause(10)
-                self.do_release()
-                self.pc = npc
-                self.wd = 0
+                self._pointer_fault()
                 return
             self.poly = self.sram[w & 0x1FF]
             self.seed = self.sram[(w + 1) & 0x1FF]
@@ -1295,12 +1296,8 @@ class Core:
         off = word & 0xFF
         off = off - 256 if off >= 128 else off
         base = self.bp0 if p == 0 else self.bp1
-        addr = (base + off) & 0xFFF
-        if addr > 2047:
-            addr -= 4096
-        if addr < 0 or not self._check_ptr(addr):
-            self.pc = npc
-            self._after_issue(npc, word)
+        addr = base + off
+        if not self._check_ptr(addr):
             return
         if w:
             if r != 0:
