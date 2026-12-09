@@ -22,7 +22,7 @@ the annoying part with the old version was timing. branches and loads and stuff 
 - `sw/` - assembler + functional simulator in plain python. `asm_v2.py` turns asm into hex, `sim_v2.py` pretends to be the wire.
 - `progs/` - 12 real programs: uart tx/rx, spi master/slave, i2c master/eeprom slave, usb-ls tx/rx, can, eth tx, jtag master, plus a bridge demo. these are the proof it actually speaks protocols.
 - `tb/` - icarus testbench. drives the pads and checks the wires.
-- `spec/` - the isa is `isa_v2.json`, 16-bit encoding, 2 instructions per word. the pdf/html is built from it so spec and rtl cant drift.
+- `spec/` - the four-core ISA reference in `isa_v2.json`, 16-bit encoding, 2 instructions per word. the pdf/html is generated from it as reference docs; silicon here is the two-core subset (see `docs/info.md`).
 - `scripts/` - audit script that checks the netlist has the right srams, no latches, sane utilization, plus flow helpers.
 - `rtl/signoff/` - the receipts. routed gds/lef/def/spef, gate sims, sta reports, drc/lvs, equivalence proofs. `README.md` in there has the full nerdy version.
 - `build.sh` - one script to verify everything. `--fastasic` rebuilds RTL
@@ -50,7 +50,7 @@ honest results:
 - the earlier dual5 layout missed 120 mhz at the slow and typical corners. the current release is signed off at 60 mhz. [timing reports and release history](rtl/signoff/README.md)
 - tiny tapeout precheck passed 10/10, foundry klayout drc reported zero, and netgen lvs matched uniquely. every area flagged by magic matches the original vendor srams.
 - yosys proved rtl through synthesis and compared 10,355 state-input and output functions from synthesis to the final route.
-- all 120 testbench cases pass on both rtl and the routed netlist. the protocol suite passes 38/38.
+- archived: all 120 testbench cases passed on both rtl and the routed netlist in `routed-60mhz.zip`. the archived protocol suite passes 38/38.
 
 so yeah, functionally correct, physically clean, just not as fast as i originally wanted lmao.
 

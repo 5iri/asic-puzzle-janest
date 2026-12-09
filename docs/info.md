@@ -8,7 +8,8 @@ The current two-core silicon has two programmable cores, each with a private
 bidir pads use scoped per-pad ownership (`OWN[p] = {MODE, CORE}`): a change
 applies only to the involved cores (or all cores for shared wired-AND
 transitions), needs every involved core quiescent, and clears stale intent
-with break-before-make, so two drivers can never short. Drive additionally
+with break-before-make. The encoding excludes two internal push-pull drivers
+on one pad, so two drivers can never short. Drive additionally
 needs `ARMED` and run authority, and `ena == 0` forces all `uio_oe` low at
 once. A 4-bit nibble host port (`HD`/`HSTB`/`HCMD` -> `HQ`/`HACK`) loads
 programs, moves mailboxes, and starts/stops cores. Firmware queues a field
@@ -44,12 +45,14 @@ that archive.
 ## How to test
 
 Bring-up (silicon/board): hold `rst_n` low, set `ena` high, keep the reserved
-`XIN` bits tied low. Drive the host port one nibble at a time: change
+`XIN` bits tied low, then release `rst_n` (drive high) before starting the
+host handshake. Drive the host port one nibble at a time: change
 `HD`/`HCMD`, toggle `HSTB`, wait for `HACK == HSTB`. Assign pads with `EXT
 OWN` while the involved cores are quiescent, load each core SRAM, then `ARM`
 with the CRC-16 over `CODE` words 0..`CODE_TOP`-1 plus `CFG0`..`CFG5`; the
-core becomes `ARMED` only when the walked CRC matches the host value.
-`RUN` is accepted only on a quiescent `ARMED` core with a valid `ENTRY`
+core becomes `ARMED` only when the walked CRC matches the host value. Set the
+start address with `SETENTRY`, then `RUN`: `RUN` is accepted only on a
+quiescent `ARMED` core with a valid `ENTRY`
 (queued `RUN_AT` switches at `SYS YIELD` after drain and pad release).
 `uo_out` shows `HACK`, `RUN_ANY`, `LA_TRIG` and `ATTN`. `ena == 0` forces all
 `uio_oe` low at once.
