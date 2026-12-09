@@ -1,6 +1,6 @@
-// pe256/tb_v2/tb_pe256_v2.v — black-box pin-only self-checking TB for tt_um_pe256.
+// pe256/tb/tb_pe256_v2.v — black-box pin-only self-checking TB for tt_um_pe256.
 //
-// 100% BLACK-BOX: no hierarchical peeks (no dut.* except the port list in the
+// 100% BLACK-BOX: no hierarchical peeks (only the port list in the
 // single instantiation below). Every protocol check uses an independent
 // wire-clock peer from checkers.vh (UART/SPI/I2C/JTAG/USB/ETH/CAN) or a
 // wire-edge sampler in this file. There are NO instruction-timestamp tables:
@@ -29,9 +29,9 @@
 //     ARB_LOST + ACK + STFERR.
 //   Gate-level cosim: this SAME file runs on the post-synth netlist with the
 //     real IHP stdcell + RM_IHPSG13 512x32/512x16 behavioral models (see
-//     pe256/scripts/run_flow_v2.sh netlist + run_gl_cosim_v2 note below).
+//     pe256/scripts/run_flow_v2.sh netlist + run_gl_cosim.sh below).
 //
-// Run (RTL): iverilog -g2012 -I pe256/tb -o /tmp/tb_v2.vvp pe256/tb_v2/tb_pe256_v2.v <rtl_v2 sources> && vvp /tmp/tb_v2.vvp
+// Run (RTL): iverilog -g2012 -I pe256/tb -o /tmp/tb_v2.vvp pe256/tb/tb_pe256_v2.v pe256/rtl/*.v && vvp /tmp/tb_v2.vvp
 // Run (gate): same but with cells_v2_hf.v + PDK verilog models (zero-delay).
 `timescale 1ns / 1ps
 `include "checkers.vh"
@@ -81,7 +81,7 @@ module tb_pe256_v2;
   // Single DUT instantiation: the ONLY place the string "dut" appears with a
   // hierarchical reference. All stimulus/observation below uses ui_in, uo_out,
   // uio_pins, clk, rst_n, ena (black-box pins).
-  // Top module is tt_um_pe256 in pe256/rtl_v2/tt_um_pe256_v2.v (lead msg #61).
+  // Top module is tt_um_pe256 in pe256/rtl/tt_um_pe256_v2.v.
   tt_um_pe256 dut (
     .ui_in(ui_in), .uo_out(uo_out),
     .uio_in(uio_pins), .uio_out(dut_out), .uio_oe(dut_oe),
@@ -342,8 +342,8 @@ module tb_pe256_v2;
     end
   endtask
 
-  // Reference image loader: progs_v2/usb_ls_rx.asm (38 insn, CODE_TOP=32).
-  // Assembled with pe256/sw_v2/asm_v2.py; ARM CRC computed over CODE[0..32)+CFG.
+  // Reference image loader: pe256/progs/usb_ls_rx.asm (38 insn, CODE_TOP=32).
+  // Assembled with pe256/sw/asm_v2.py; ARM CRC computed over CODE[0..32)+CFG.
   // WAIT MON1 uses delay d7 (MON1-qualified SE0 EOP -> BESTAT cause 5).
   // DATA: RX bytes land at byte 0x100 (word 0x40); CRC records at 0x41..43.
   task load_usb_rx_asm;
@@ -1164,7 +1164,7 @@ module tb_pe256_v2;
     end
 
     // ================= USB LS TX (DUT -> usb_ls_rx peer, content-checked) =================
-    // Reference program pe256/progs_v2/usb_ls_tx.asm (assembled; CODE_TOP=32):
+    // Reference program pe256/progs/usb_ls_tx.asm (assembled; CODE_TOP=32):
     // SYNC 0x80 + PID 0xC3 + DATA [0x3C, 0xF0] + CRC16-USB (SRC=crc).
     // SYNC/PID use C=0 (excluded from CRC); DATA use C=1; S=1 stuff.
     // Packet + CRC record live at word 0x40 (prog[128+32..35]).
@@ -1212,7 +1212,7 @@ module tb_pe256_v2;
       core_sel(4'h0); do_disarm; do_stop; do_clr;
       ext_own(3'd0, 2'd0, 2'd0);
       ext_own(3'd1, 2'd0, 2'd0);
-      // Reference program progs_v2/usb_ls_rx.asm (see load_usb_rx_asm).
+      // Reference program pe256/progs/usb_ls_rx.asm (see load_usb_rx_asm).
       load_usb_rx_asm;
       do_stat(st);
       check(st[0] == 1, "USB RX asm ARM accepted");
@@ -1578,7 +1578,7 @@ module tb_pe256_v2;
     end
 
     // ================= ETH 10BASE-T TX (DUT -> eth10_rx peer) =================
-    // Reference program pe256/progs_v2/eth10_tx.asm (assembled; STREAM X=0,
+    // Reference program pe256/progs/eth10_tx.asm (assembled; STREAM X=0,
     // Y=71: 72-byte frame via MAN+DIFF, 7x preamble 0x55 + SFD 0xD5 + 60 B
     // IEEE 802.3 frame + 4 B zlib FCS, little-endian), then TP_IDL (both
     // pads high >= 250 ns) + END + HALT. Buffer at word 0x40 (prog[128+32]).
@@ -1620,7 +1620,7 @@ module tb_pe256_v2;
     end
 
     // ================= CAN 12-TQ (DUT TX + ARB_LOST) =================
-    // Reference program progs_v2/can_bus.asm (ID 0x100, DLC 1, DATA 0xA5):
+    // Reference program pe256/progs/can_bus.asm (ID 0x100, DLC 1, DATA 0xA5):
     // full SOF/ID/RTR/IDE/DLC/data/CRC15/delim/ACK/EOF with ARB+BCHK
     // prefixes, abort handler reporting BESTAT via mbox (0x01 NACK ok,
     // 0x02 ACKed, else {cause,bits_done}). Transceiver model per the asm
