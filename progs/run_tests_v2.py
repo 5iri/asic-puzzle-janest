@@ -14,8 +14,14 @@ Usage:
   progs/build/ next to this script (used by build.sh to keep frozen
   verification runs out of tracked firmware outputs).
 """
-import argparse
 import sys
+# Never write bytecode: this runner is invoked directly with whatever local
+# Python the engineer has (3.9, 3.14, ...). Suppressing __pycache__ writes
+# keeps runs from dirtying tracked bytecode or littering the tree; module
+# imports behave exactly as before, just uncached.
+sys.dont_write_bytecode = True
+
+import argparse
 import os
 from pathlib import Path
 

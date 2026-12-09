@@ -72,9 +72,9 @@ mkdir -p "$OUT"
 
 if [ "$SKIP_SIM" -eq 0 ]; then
   echo "==> [1/4] Protocol assembler & wire-clock simulator suite (12 programs, 38 checks @ 60 & 120 MHz)"
-  python3 "$SELF/progs/run_tests_v2.py" --out "$OUT/sim-hex" | tail -n 15
+  python3 -B "$SELF/progs/run_tests_v2.py" --out "$OUT/sim-hex" | tail -n 15
   echo "==> [1/4] Pointer-fault simulator regression (sw/test_sim_v2.py)"
-  python3 "$SELF/sw/test_sim_v2.py" | tail -n 15
+  python3 -B "$SELF/sw/test_sim_v2.py" | tail -n 15
 fi
 
 if [ "$MODE" = fastasic ]; then
