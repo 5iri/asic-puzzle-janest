@@ -15,11 +15,13 @@ Usage:
   verification runs out of tracked firmware outputs).
 """
 import sys
-# Never write bytecode: this runner is invoked directly with whatever local
-# Python the engineer has (3.9, 3.14, ...). Suppressing __pycache__ writes
-# keeps runs from dirtying tracked bytecode or littering the tree; module
-# imports behave exactly as before, just uncached.
-sys.dont_write_bytecode = True
+if __name__ == "__main__":
+    # Never write bytecode for direct invocation with whatever local Python
+    # the engineer has (3.9, 3.14, ...). Suppressing __pycache__ writes keeps
+    # runs from dirtying tracked bytecode or littering the tree; module
+    # imports behave exactly as before, just uncached. Scoped to __main__
+    # so importing this runner never changes the caller process.
+    sys.dont_write_bytecode = True
 
 import argparse
 import os
