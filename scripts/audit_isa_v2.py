@@ -43,22 +43,22 @@ PRODUCT_CONFIG = ROOT / "rtl/config.json"
 
 
 def load_template_text(explicit=None):
-    """Return (DEF text, source label) for the 8x4 TT template.
+    """Return the DEF text for the 8x4 TT template.
 
     Explicit --template paths win. Otherwise the frozen DEF embedded in
     rtl/signoff/routed-60mhz.zip is used, so verification needs no sibling
     checkout. A legacy sibling proto_emu path is a last-resort fallback.
     """
     if explicit is not None:
-        return Path(explicit).read_text(), str(explicit)
+        return Path(explicit).read_text()
     if SIGNOFF_ZIP.is_file():
         try:
             with zipfile.ZipFile(SIGNOFF_ZIP) as zf:
-                return zf.read(ZIP_TEMPLATE_INNER).decode(), f"{SIGNOFF_ZIP}!/{ZIP_TEMPLATE_INNER}"
+                return zf.read(ZIP_TEMPLATE_INNER).decode()
         except KeyError as e:
             raise ValueError(f"{SIGNOFF_ZIP} missing {ZIP_TEMPLATE_INNER}: {e}")
     if LEGACY_TEMPLATE.is_file():
-        return LEGACY_TEMPLATE.read_text(), str(LEGACY_TEMPLATE)
+        return LEGACY_TEMPLATE.read_text()
     raise ValueError(
         f"no template: {SIGNOFF_ZIP}!/{ZIP_TEMPLATE_INNER} not found "
         f"(and no --template given, no legacy {LEGACY_TEMPLATE})")
@@ -94,7 +94,7 @@ def ceil_div(value, divisor):
     return -(-value // divisor)
 
 
-def floorplan_text(text, pdk, source="template"):
+def floorplan_text(text, pdk):
     unit = int(re.search(r"UNITS DISTANCE MICRONS (\d+) ;", text)[1])
     die = tuple(map(int, re.search(r"DIEAREA \( (\d+) (\d+) \) \( (\d+) (\d+) \)", text).groups()))
     rows = [tuple(map(int, match)) for match in re.findall(
@@ -146,7 +146,7 @@ def floorplan_text(text, pdk, source="template"):
 
 def floorplan(template, pdk):
     # Back-compat wrapper: explicit Path still works (CLI --template).
-    return floorplan_text(Path(template).read_text(), pdk, source=str(template))
+    return floorplan_text(Path(template).read_text(), pdk)
 
 
 def mapped_inventory(path):
@@ -413,8 +413,7 @@ def main():
     parser.add_argument("--probe-fastasic", action="store_true", help="map a temporary memory inference fixture")
     parser.add_argument("--netlist", type=Path, help="check actual FastASIC flat mapped design inventory")
     args = parser.parse_args()
-    template_text, template_source = load_template_text(args.template)
-    floorplan_text(template_text, args.pdk_root, source=template_source)
+    floorplan_text(load_template_text(args.template), args.pdk_root)
     if args.probe_fastasic:
         infer_probe(args.pdk_root)
     if args.netlist:

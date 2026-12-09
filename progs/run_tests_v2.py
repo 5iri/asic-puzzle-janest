@@ -25,7 +25,7 @@ DEFAULT_BUILD = PROG_DIR / "build"
 sys.path.insert(0, str(REPO))
 from sw.asm_v2 import assemble, pack_sram, arm_crc16
 from sw.sim_v2 import Sim
-BUILD = str(os.environ.get("PE256_BUILD_DIR", DEFAULT_BUILD))
+BUILD = str(DEFAULT_BUILD)
 os.makedirs(BUILD, exist_ok=True)
 PASS, FAIL = [], []
 def load(prog):
@@ -558,19 +558,22 @@ def test_eeprom(clk):
     check(f'i2c_eeprom_slave@{clk}',ok,f'acks={cnt["acks"]} rd=0x{rd_val:02X} eeprom=0x{eeprom_byte:02X} cause={c.cause}')
 
 if __name__=='__main__':
+    tests={'uart_tx':test_uart_tx,'uart_rx':test_uart_rx,'spi_master':test_spi_master,'spi_slave':test_spi_slave,'i2c_master':test_i2c_master,'jtag_master':test_jtag_master,'usb_ls_tx':test_usb_tx,'usb_ls_rx':test_usb_rx,'eth10_tx':test_eth,'can_bus':test_can,'bridge_demo':test_bridge,'i2c_eeprom_slave':test_eeprom}
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--only', default=None, help='run one program (e.g. uart_tx)')
+    parser.add_argument('--only', default=None,
+                        help='run one program (choose from: %s)' % ', '.join(sorted(tests)))
     parser.add_argument('--clk', type=int, default=None, choices=(60, 120),
                         help='run one clock only (default: both 60 and 120 MHz)')
-    parser.add_argument('--out', '--build-dir', dest='out', default=None,
+    parser.add_argument('--out', default=None,
                         help='hex output dir (default: progs/build next to this script)')
     args = parser.parse_args()
+    if args.only is not None and args.only not in tests:
+        parser.error(f"unknown program {args.only!r} (choose from: {', '.join(sorted(tests))})")
     only = args.only
     clks = (args.clk,) if args.clk is not None else (60, 120)
     if args.out is not None:
         BUILD = args.out
         os.makedirs(BUILD, exist_ok=True)
-    tests={'uart_tx':test_uart_tx,'uart_rx':test_uart_rx,'spi_master':test_spi_master,'spi_slave':test_spi_slave,'i2c_master':test_i2c_master,'jtag_master':test_jtag_master,'usb_ls_tx':test_usb_tx,'usb_ls_rx':test_usb_rx,'eth10_tx':test_eth,'can_bus':test_can,'bridge_demo':test_bridge,'i2c_eeprom_slave':test_eeprom}
     for prog,fn in tests.items():
         if only and prog!=only: continue
         for clk in clks:
